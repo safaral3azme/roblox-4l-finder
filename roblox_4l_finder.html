@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Roblox 4L Finder</title>
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:#10131b;color:#f4f6fb;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;padding:22px}
+main{max-width:620px;margin:auto}
+h1{font-size:27px;margin:8px 0}
+p{color:#b9c1d2;line-height:1.7}
+.card{background:#1a2030;border:1px solid #30394e;border-radius:16px;padding:16px;margin:14px 0}
+button,select,input{font:inherit;border-radius:10px;padding:11px;border:1px solid #46516a;background:#252e42;color:white}
+button{background:#536dfe;border:0;font-weight:700;cursor:pointer}
+button:disabled{opacity:.5;cursor:not-allowed}
+.row{display:flex;gap:9px;flex-wrap:wrap;align-items:center}
+.row>*{flex:1}
+#status{margin-top:10px;color:#c7d0e3}
+#results{display:grid;grid-template-columns:repeat(auto-fill,minmax(105px,1fr));gap:8px;margin-top:12px}
+.name{background:#252e42;border:1px solid #46516a;border-radius:10px;padding:10px;text-align:center;direction:ltr}
+.free{border-color:#26b879;color:#75efb4}
+.taken{border-color:#c65c65;color:#ff9ca4}
+.small{font-size:13px;color:#aeb8cb}
+a{color:#aabaff}
+</style>
+</head>
+<body>
+<main>
+<h1>Roblox 4L Finder</h1>
+<p>مولّد وفاحص يوزرات رباعية — حروف وأرقام أو حروف فقط. الفحص يستخدم خدمة التحقق العامة في Roblox، وقد يتوقف إذا حُجبت الطلبات أو تغيّرت الخدمة.</p>
+<section class="card">
+<div class="row">
+<label>نوع اليوزر
+<select id="kind"><option value="both">حروف وأرقام</option><option value="letters">حروف فقط</option><option value="digits">أرقام وحروف مختلطة</option></select>
+</label>
+<label>عدد المحاولات
+<select id="count"><option>10</option><option selected>20</option><option>30</option></select>
+</label>
+</div>
+<div class="row" style="margin-top:12px">
+<button id="start">ولّد وافحص</button>
+<button id="stop" disabled style="background:#6b7280">إيقاف</button>
+</div>
+<div id="status" role="status">جاهز. اضغط «ولّد وافحص» للبدء.</div>
+</section>
+<section class="card">
+<div class="row">
+<strong>النتائج</strong>
+<button id="copy" style="max-width:150px;background:#287b5b">نسخ المتاح</button>
+</div>
+<div id="results"></div>
+</section>
+<p class="small">مهم: لا تدخل كلمة مرور Roblox أو ملفات تعريف الارتباط هنا. «متاح» تعني أن Roblox أعاد نتيجة التوفر وقت الفحص، لكن قد يتغير الوضع قبل محاولة اختيار الاسم. استخدم الفحص باعتدال؛ يوجد حدّ للطلبات وقد تظهر رسالة خطأ أو حظر مؤقت.</p>
+<p class="small"><a href="https://www.roblox.com/" target="_blank" rel="noopener">افتح Roblox للتحقق النهائي</a></p>
+</main>
+<script>
+const chars = "abcdefghijklmnopqrstuvwxyz0123456789";
+const letters = "abcdefghijklmnopqrstuvwxyz";
+const $ = id => document.getElementById(id);
+let stopped = false, freeNames = [];
+function makeName(kind){
+  let pool = kind === "letters" ? letters : chars;
+  let out = "";
+  for(let i=0;i<4;i++) out += pool[Math.floor(Math.random()*pool.length)];
+  return out;
+}
+function addResult(name, cls, label){
+  const el=document.createElement("div");
+  el.className="name "+cls;
+  el.textContent=name+" · "+label;
+  el.title="اضغط لنسخ اليوزر";
+  el.addEventListener("click",()=>navigator.clipboard?.writeText(name));
+  $("results").prepend(el);
+}
+async function check(name){
+  const url = "https://auth.roblox.com/v1/usernames/validate?request.username="+encodeURIComponent(name)+
+    "&request.birthday=2000-01-01T00%3A00%3A00.000Z&request.context=UsernameChange";
+  const response = await fetch(url,{method:"GET",credentials:"omit"});
+  if(!response.ok) throw new Error("HTTP "+response.status);
+  return await response.json();
+}
+$("start").addEventListener("click", async()=>{
+  stopped=false; freeNames=[]; $("results").replaceChildren();
+  $("start").disabled=true; $("stop").disabled=false;
+  const total=Number($("count").value), kind=$("kind").value;
+  const seen=new Set(); let done=0;
+  for(let i=0;i<total && !stopped;i++){
+    let name;
+    do{name=makeName(kind)}while(seen.has(name));
+    seen.add(name);
+    $("status").textContent=`جاري الفحص: ${done+1} من ${total} — ${name}`;
+    try{
+      const data=await check(name);
+      // Roblox validation result: code 0 = available; code 1 = taken.
+      if(data.code===0){freeNames.push(name);addResult(name,"free","متاح");}
+      else if(data.code===1){addResult(name,"taken","مأخوذ");}
+      else {addResult(name,"","غير صالح");}
+    }catch(e){
+      addResult(name,"","تعذّر الفحص");
+      $("status").textContent="تعذّر الاتصال بخدمة Roblox أو تم تحديد الطلبات. جرّب لاحقاً.";
+      break;
+    }
+    done++;
+    await new Promise(resolve=>setTimeout(resolve,1200));
+  }
+  $("status").textContent=stopped?`تم الإيقاف. فُحص ${done} يوزر.`:`انتهى الفحص. فُحص ${done} يوزر ووجد ${freeNames.length} متاحاً.`;
+  $("start").disabled=false; $("stop").disabled=true;
+});
+$("stop").addEventListener("click",()=>{stopped=true;$("stop").disabled=true;});
+$("copy").addEventListener("click",async()=>{
+  if(!freeNames.length){$("status").textContent="ما فيه يوزرات متاحة لنسخها حالياً.";return;}
+  try{await navigator.clipboard.writeText(freeNames.join("\n"));$("status").textContent="تم نسخ اليوزرات المتاحة.";}
+  catch(e){$("status").textContent="تعذّر النسخ التلقائي؛ اضغط على اليوزر لنسخه.";}
+});
+</script>
+</body>
+</html>
