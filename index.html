@@ -1,2 +1,96 @@
-# index.html
-…
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Roblox 4L Finder</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1020;--panel:#151d33;--line:#2b3858;--text:#eef3ff;--muted:#9eaccb;--accent:#7c9cff;--green:#45d49a;--red:#ff737d}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#1a2850 0,#0b1020 55%);font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:var(--text);min-height:100vh;padding:28px 14px}
+main{max-width:760px;margin:auto}.card{background:#151d33ed;border:1px solid var(--line);border-radius:20px;padding:22px;margin:14px 0;box-shadow:0 15px 40px #0005}
+h1{margin:0 0 8px;font-size:28px}.sub{color:var(--muted);margin:0 0 18px;line-height:1.7}
+label{display:block;margin:12px 0 7px;color:#dce5ff;font-weight:600}
+input,select,button{font:inherit;border-radius:11px;border:1px solid var(--line);padding:12px;background:#0e162a;color:var(--text);width:100%}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+button{background:var(--accent);color:#071127;font-weight:800;border:0;cursor:pointer;margin-top:14px}
+button.secondary{background:#263657;color:var(--text);border:1px solid #3b4e78}
+button:disabled{opacity:.5;cursor:not-allowed}
+.status{color:var(--muted);margin:12px 0;min-height:24px}
+.results{display:grid;grid-template-columns:repeat(auto-fill,minmax(125px,1fr));gap:8px}
+.item{border:1px solid var(--line);background:#0e162a;border-radius:10px;padding:10px;text-align:center;overflow-wrap:anywhere}
+.item.ok{border-color:#287c60;color:var(--green)}.item.bad{color:#ff9ca3}.item.err{color:#ffd17b}
+.small{font-size:13px;color:var(--muted);line-height:1.6}
+footer{text-align:center;color:var(--muted);padding:18px;font-size:13px}
+@media(max-width:520px){.row{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+<section class="card">
+<h1>Roblox 4L Finder</h1>
+<p class="sub">مولّد أسماء رباعية لروبلوكس مع فحص التوفر. الفحص يعتمد على اتصال Cloudflare Worker بخدمة Roblox.</p>
+<div class="row">
+ <div><label for="mode">نوع الأسماء</label><select id="mode"><option value="mix">حروف وأرقام</option><option value="letters">حروف فقط</option></select></div>
+ <div><label for="count">عدد الأسماء</label><select id="count"><option>10</option><option>20</option><option>30</option><option>50</option></select></div>
+</div>
+<button id="generate">توليد أسماء</button>
+<div class="row">
+ <button id="check" class="secondary" disabled>فحص الأسماء</button>
+ <button id="copy" class="secondary" disabled>نسخ المتاحة</button>
+</div>
+<p id="status" class="status" aria-live="polite">اضغط «توليد أسماء» للبدء.</p>
+<div id="results" class="results"></div>
+<p class="small">تنبيه: قد يرفض Roblox بعض الطلبات أو يحدّ من عددها. ظهور نتيجة الفحص لا يضمن بقاء الاسم متاحًا عند التسجيل.</p>
+</section>
+<footer>© tik .i.0u</footer>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let names=[], available=[];
+const letters="abcdefghijklmnopqrstuvwxyz";
+const digits="0123456789";
+function randomName(mode){
+ const chars=mode==="letters"?letters:letters+digits;
+ let out="";
+ for(let i=0;i<4;i++) out+=chars[Math.floor(Math.random()*chars.length)];
+ return out;
+}
+function render(){
+ $("results").innerHTML="";
+ names.forEach((n,i)=>{
+  const el=document.createElement("div");el.className="item";el.textContent=n;el.id="n"+i;$("results").appendChild(el);
+ });
+ $("check").disabled=!names.length;$("copy").disabled=!available.length;
+}
+$("generate").addEventListener("click",()=>{
+ const mode=$("mode").value,count=Number($("count").value),set=new Set();
+ while(set.size<count)set.add(randomName(mode));
+ names=[...set];available=[];render();$("status").textContent=`تم توليد ${names.length} اسم. اضغط فحص الأسماء.`;
+});
+$("check").addEventListener("click",async()=>{
+ available=[];$("copy").disabled=true;$("check").disabled=true;
+ let checked=0,errors=0;
+ $("status").textContent="جارٍ الفحص...";
+ for(let i=0;i<names.length;i++){
+  const el=$("n"+i);
+  try{
+   const r=await fetch("/api/check?username="+encodeURIComponent(names[i]),{headers:{Accept:"application/json"}});
+   const data=await r.json();
+   if(!r.ok) throw new Error(data.error||("HTTP "+r.status));
+   if(typeof data.available!=="boolean") throw new Error("استجابة غير مفهومة من الخادم");
+   if(data.available){available.push(names[i]);el.className="item ok";el.textContent=names[i]+" — متاح";}
+   else{el.className="item bad";el.textContent=names[i]+" — غير متاح";}
+  }catch(e){errors++;el.className="item err";el.textContent=names[i]+" — تعذر الفحص";}
+  checked++;$("status").textContent=`تم فحص ${checked} من ${names.length} | المتاحة: ${available.length} | أخطاء: ${errors}`;
+  await new Promise(resolve=>setTimeout(resolve,350));
+ }
+ $("check").disabled=false;$("copy").disabled=!available.length;
+ $("status").textContent=`انتهى الفحص: ${available.length} متاح، و${names.length-available.length-errors} غير متاح، و${errors} تعذر فحصها.`;
+});
+$("copy").addEventListener("click",async()=>{
+ try{await navigator.clipboard.writeText(available.join("\n"));$("status").textContent="تم نسخ الأسماء المتاحة.";}
+ catch{$("status").textContent="تعذر النسخ تلقائيًا؛ حدد الأسماء وانسخها يدويًا.";}
+});
+</script>
+</body>
+</html>
